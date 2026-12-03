@@ -8,15 +8,24 @@ export default defineConfig(({ mode }) => {
       server: {
         port: 3000,
         host: '0.0.0.0',
+        proxy: env.OPENROUTER_API_KEY
+          ? {
+              '/api/openrouter': {
+                target: 'https://openrouter.ai',
+                changeOrigin: true,
+                rewrite: () => '/api/v1/chat/completions',
+                headers: {
+                  Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+                  'X-Title': 'Fleet Dispatch System (Local Dev Proxy)',
+                },
+              },
+            }
+          : undefined,
       },
       plugins: [react()],
-      define: {
-        'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-        'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)
-      },
       resolve: {
         alias: {
-          '@': path.resolve(__dirname, '.'),
+          '@': path.resolve(__dirname, './src'),
         }
       }
     };
