@@ -12,6 +12,7 @@ const chatCompletion = async (
 
   const body: Record<string, any> = {
     model: modelId,
+    reasoning: { enabled: false },
     messages: [{ role: "user", content: prompt }],
   };
 
