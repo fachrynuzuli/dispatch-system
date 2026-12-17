@@ -1,81 +1,60 @@
 import { Inspection, Truck, DispatchRequest, DispatchAssignment, Driver, SparePart } from "../types";
 
 const PROXY_URL = "/api/openrouter";
-
-// ─── Model Routing Strategy ────────────────────────────────────────────────
-const MODELS_PAID = [
-  "deepseek/deepseek-v3.2",
-  "google/gemini-2.5-flash-lite",
-  "minimax/minimax-m2.5"
-];
-
-const MODELS_FREE = [
-  "moonshotai/kimi-k2.5",
-  "z-ai/glm-4.5-air:free",
-  "google/gemma-4-31b-it:free",
-  ...MODELS_PAID
-];
+const DEFAULT_MODEL = "deepseek/deepseek-v3.2";
 
 const chatCompletion = async (
   prompt: string,
-  options?: { jsonMode?: boolean; model?: string | string[]; timeout?: number }
+  options?: { jsonMode?: boolean; model?: string; timeout?: number }
 ): Promise<string> => {
-  const modelList = Array.isArray(options?.model)
-    ? options.model
-    : [options?.model || MODELS_FREE[0]];
+  const modelId = options?.model || DEFAULT_MODEL;
+  const timeoutMs = options?.timeout || 12000;
 
-  const timeoutMs = options?.timeout || 4000; // Default 4s for general tasks
+  const body: Record<string, any> = {
+    model: modelId,
+    messages: [{ role: "user", content: prompt }],
+  };
 
-  for (const modelId of modelList) {
-    const body: Record<string, any> = {
-      model: modelId,
-      messages: [{ role: "user", content: prompt }],
-    };
-
-    if (options?.jsonMode) {
-      body.response_format = { type: "json_object" };
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-      const response = await fetch(PROXY_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        const err = await response.text();
-        console.warn(`Model ${modelId} failed (${response.status}): ${err}. Trying next...`);
-        continue;
-      }
-
-      const data = await response.json();
-      
-      // OpenRouter can return 200 with an error object (e.g. rate limit or model down)
-      if (data.error) {
-        console.warn(`Model ${modelId} returned error:`, data.error.message || data.error);
-        continue;
-      }
-
-      return data.choices?.[0]?.message?.content || "No analysis available.";
-    } catch (error: any) {
-      if (error.name === "AbortError") {
-        console.warn(`Model ${modelId} timed out after ${timeoutMs}ms. Trying next...`);
-      } else {
-        console.warn(`Model ${modelId} fetch error:`, error);
-      }
-      continue;
-    }
+  if (options?.jsonMode) {
+    body.response_format = { type: "json_object" };
   }
 
-  return "AI service is currently unavailable. Please try again later.";
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(PROXY_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+
+    if (!response.ok) {
+      const err = await response.text();
+      console.warn(`Model ${modelId} failed (${response.status}): ${err}`);
+      return "AI service is currently unavailable. Please try again later.";
+    }
+
+    const data = await response.json();
+
+    if (data.error) {
+      console.warn(`Model ${modelId} returned error:`, data.error.message || data.error);
+      return "AI service is currently unavailable. Please try again later.";
+    }
+
+    return data.choices?.[0]?.message?.content || "No analysis available.";
+  } catch (error: any) {
+    if (error.name === "AbortError") {
+      console.warn(`Model ${modelId} timed out after ${timeoutMs}ms.`);
+    } else {
+      console.warn(`Model ${modelId} fetch error:`, error);
+    }
+    return "AI service is currently unavailable. Please try again later.";
+  }
 };
 
 /**
@@ -102,8 +81,7 @@ export const analyzeInspection = async (inspection: Inspection, truck: Truck): P
     Keep the tone professional and safety-first.
   `;
 
-  // PAID — safety-critical decision (Workshop vs Dispatch). High patience (10s).
-  return chatCompletion(prompt, { model: MODELS_PAID, timeout: 10000 });
+  return chatCompletion(prompt);
 };
 
 /**
@@ -164,14 +142,8 @@ export const optimizeDispatch = async (
   `;
 
   try {
-    // PAID — structured JSON dispatch optimization requires high accuracy and patience (12s)
-    // If the model returns invalid JSON, the loop in chatCompletion won't catch it, 
-    // so we handle it here if we want to force a fallback, but the current chatCompletion 
-    // is model-centric. For now, let's keep it simple but with high patience.
-    const result = await chatCompletion(prompt, { 
-      jsonMode: true, 
-      model: MODELS_PAID, 
-      timeout: 12000 
+    const result = await chatCompletion(prompt, {
+      jsonMode: true,
     });
     
     const parsed = JSON.parse(result);
@@ -201,8 +173,7 @@ export const predictAssetLifespan = async (truck: Truck): Promise<string> => {
     - Replacement recommendation (Keep, Refurbish, or Plan Disposal).
   `;
 
-  // PAID — proactive asset management via button click
-  return chatCompletion(prompt, { model: MODELS_PAID, timeout: 10000 });
+  return chatCompletion(prompt);
 };
 
 /**
@@ -210,8 +181,7 @@ export const predictAssetLifespan = async (truck: Truck): Promise<string> => {
  */
 export const askFleetAssistant = async (question: string, contextData: string): Promise<string> => {
   const prompt = `Context: ${contextData}\n\nUser Question: ${question}\n\nAnswer as a helpful fleet assistant. Use compact, point-by-point Markdown formatting for your reasoning and explanations.`;
-  // FREE — general Q&A chat
-  return chatCompletion(prompt, { model: MODELS_FREE });
+  return chatCompletion(prompt);
 };
 
 /**
@@ -244,8 +214,7 @@ export const analyzeInventoryNeeds = async (inventory: SparePart[], trucks: Truc
     Keep the tone professional, proactive, and focused on preventing fleet downtime.
   `;
 
-  // PAID — inventory logistics via button click
-  return chatCompletion(prompt, { model: MODELS_PAID, timeout: 10000 });
+  return chatCompletion(prompt);
 };
 
 /**
@@ -278,6 +247,5 @@ export const analyzeVesselArrivals = async (vessels: any[], trucks: Truck[]): Pr
     Keep the tone professional, proactive, and focused on seamless port-to-truck logistics.
   `;
 
-  // PAID — port operations summary via button click
-  return chatCompletion(prompt, { model: MODELS_PAID, timeout: 10000 });
+  return chatCompletion(prompt);
 };
