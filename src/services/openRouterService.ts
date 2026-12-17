@@ -1,14 +1,14 @@
 import { Inspection, Truck, DispatchRequest, DispatchAssignment, Driver, SparePart } from "../types";
 
 const PROXY_URL = "/api/openrouter";
-const DEFAULT_MODEL = "deepseek/deepseek-v3.2";
+const DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017";
 
 const chatCompletion = async (
   prompt: string,
   options?: { jsonMode?: boolean; model?: string; timeout?: number }
 ): Promise<string> => {
   const modelId = options?.model || DEFAULT_MODEL;
-  const timeoutMs = options?.timeout || 12000;
+  const timeoutMs = options?.timeout || 30000;
 
   const body: Record<string, any> = {
     model: modelId,
@@ -146,7 +146,8 @@ export const optimizeDispatch = async (
       jsonMode: true,
     });
     
-    const parsed = JSON.parse(result);
+    const cleaned = result.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    const parsed = JSON.parse(cleaned);
     return Array.isArray(parsed) ? parsed : parsed.assignments || [];
   } catch (error) {
     console.error("Dispatch Optimization Parse Error:", error);
